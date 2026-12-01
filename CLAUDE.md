@@ -18,8 +18,9 @@ short LoRA update. Read [HANDOFF.md](HANDOFF.md) for goals, decisions, experimen
 - GPU partition `gpu`: 14 nodes x 4 V100 32GB, mostly busy. Code must work with 1-4 GPUs, so scale by
   sharding over `CUDA_VISIBLE_DEVICES`, not by assuming 4 GPUs.
 - V100 has no bf16: use float16. vLLM is pinned to 0.10.2 because 0.20+ dropped V100 (sm_70).
-- Setup: `conda create -p .venv python=3.12`, then `.venv/bin/pip install "vllm==0.10.2" datasets
-  huggingface_hub pyarrow "math-verify[antlr4_13_2]"`. Models are downloaded with `snapshot_download` at
+- On V100, vLLM's V1 engine (FlexAttention) ran at ~5 tok/s; the sbatch defaults to the V0 engine (`VLLM_USE_V1=0`).
+- Setup: `conda create -p .venv python=3.12`, then `.venv/bin/pip install "vllm==0.10.2" "transformers==4.56.2"
+  huggingface_hub pyarrow "math-verify[antlr4_13_2]"` (vLLM 0.10.2 breaks on transformers 5.x). Models are downloaded with `snapshot_download` at
   the revisions in HANDOFF.md; MATH goes to `data/hendrycks_math`. Compute nodes run offline
   (`HF_HUB_OFFLINE=1`), so download on the login node.
 - Run `sbatch --gres=gpu:v100:N run_baseline.sbatch [--limit 200]`. Extra args go to `baseline.py`.

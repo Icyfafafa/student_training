@@ -1,7 +1,8 @@
 .venv/
 models/
 data/
-logs/
+logs/*
+!logs/.gitkeep
 __pycache__/
 # Full-MATH baseline outputs are large; share them out of band.
 results/math_full/
