@@ -1,0 +1,7 @@
+.venv/
+models/
+data/
+logs/
+__pycache__/
+# Full-MATH baseline outputs are large; share them out of band.
+results/math_full/

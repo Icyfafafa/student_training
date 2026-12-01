@@ -1,0 +1,33 @@
+# CLAUDE.md
+
+Class project: learn a small controller that picks how a frozen teacher (Luna, via API) writes training
+material for a small student (Qwen3-0.6B, later Qwen3-1.7B): worked solution, principle-first
+explanation, or mistake-focused correction. Reward = student improvement on new MATH problems after a
+short LoRA update. Read [HANDOFF.md](HANDOFF.md) for goals, decisions, experiment rules and status.
+
+## Layout
+- `baseline.py` – vLLM zero-shot baseline on all of MATH (train + test), thinking off. Also holds
+  `last_boxed` / `is_correct` (math-verify), the grader to reuse everywhere.
+- `run_baseline.sbatch` – Slurm job: one vLLM process per allocated GPU (1-4), both models in turn.
+- `summarize.py` – merges shard outputs in `results/math_full/` and prints accuracy tables.
+- `baseline_mlx.py` – original Apple-Silicon script, reference only.
+- `results/` – earlier Mac baseline rows (GSM8K/MATH/DAPO). `results/math_full/` is git-ignored.
+- `.venv/`, `models/`, `data/`, `logs/` are git-ignored; recreate them (see below).
+
+## Environment (UCSB cluster, Slurm)
+- GPU partition `gpu`: 14 nodes x 4 V100 32GB, mostly busy. Code must work with 1-4 GPUs, so scale by
+  sharding over `CUDA_VISIBLE_DEVICES`, not by assuming 4 GPUs.
+- V100 has no bf16: use float16. vLLM is pinned to 0.10.2 because 0.20+ dropped V100 (sm_70).
+- Setup: `conda create -p .venv python=3.12`, then `.venv/bin/pip install "vllm==0.10.2" datasets
+  huggingface_hub pyarrow "math-verify[antlr4_13_2]"`. Models are downloaded with `snapshot_download` at
+  the revisions in HANDOFF.md; MATH goes to `data/hendrycks_math`. Compute nodes run offline
+  (`HF_HUB_OFFLINE=1`), so download on the login node.
+- Run `sbatch --gres=gpu:v100:N run_baseline.sbatch [--limit 200]`. Extra args go to `baseline.py`.
+- Qwen non-thinking sampling: temperature 0.7, top_p 0.8, top_k 20, min_p 0. Avoid greedy; if outputs
+  repeat, raise `--presence-penalty` (0-2).
+
+## Rules
+- Ask before submitting Slurm jobs or pushing to git; the user runs those.
+- Keep code simple and short; this is basic stuff, don't over-engineer.
+- Keep train problems, controller reward problems and final test problems separate (HANDOFF.md).
+- API keys go in environment variables, never in files.
