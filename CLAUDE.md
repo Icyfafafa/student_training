@@ -23,7 +23,9 @@ short LoRA update. Read [HANDOFF.md](HANDOFF.md) for goals, decisions, experimen
   huggingface_hub pyarrow "math-verify[antlr4_13_2]"` (vLLM 0.10.2 breaks on transformers 5.x). Models are downloaded with `snapshot_download` at
   the revisions in HANDOFF.md; MATH goes to `data/hendrycks_math`. Compute nodes run offline
   (`HF_HUB_OFFLINE=1`), so download on the login node.
-- Run `sbatch --gres=gpu:v100:N run_baseline.sbatch [--limit 200]`. Extra args go to `baseline.py`.
+- Run `sbatch --gres=gpu:v100:N run_baseline.sbatch [--limit 200]`. Extra args go to `baseline.py`. `--n-samples 16` gives
+  pass@16 (one row per sample, full response kept); `MODELS=...` picks models; `OUT=<folder>` resumes a timed-out job
+  (same GPU count). Thinking is off, so `response` is the step-by-step solution, not a separate reasoning trace.
 - Qwen non-thinking sampling: temperature 0.7, top_p 0.8, top_k 20, min_p 0. Avoid greedy; if outputs
   repeat, raise `--presence-penalty` (0-2).
 
