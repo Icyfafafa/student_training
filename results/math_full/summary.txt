@@ -1,0 +1,41 @@
+Qwen3-0.6B: 12496 problems
+split                          n  accuracy  truncated  mean_tok
+test                        5000     52.1%         43       675
+train                       7496     50.8%         65       712
+level                          n  accuracy  truncated  mean_tok
+Level 1                     1001     86.7%          0       279
+Level 2                     2242     72.6%          3       401
+Level 3                     2721     60.7%         14       564
+Level 4                     2904     47.4%         26       748
+Level 5                     3626     24.5%         65      1056
+Level ?                        2    100.0%          0       382
+subject                        n  accuracy  truncated  mean_tok
+algebra                     2929     74.1%          5       449
+counting_and_probability    1245     41.2%         10       593
+geometry                    1349     36.1%         15       887
+intermediate_algebra        2198     32.7%         38      1113
+number_theory               1407     47.2%         23       725
+prealgebra                  2076     66.7%          2       353
+precalculus                 1292     36.8%         15       979
+ALL                        12496     51.3%        108
+
+Qwen3-1.7B: 12496 problems
+split                          n  accuracy  truncated  mean_tok
+test                        5000     72.9%        105       837
+train                       7496     71.6%        209       890
+level                          n  accuracy  truncated  mean_tok
+Level 1                     1001     94.2%          0       338
+Level 2                     2242     89.1%         10       470
+Level 3                     2721     82.4%         24       658
+Level 4                     2904     71.9%         69       905
+Level 5                     3626     47.9%        211      1392
+Level ?                        2    100.0%          0       394
+subject                        n  accuracy  truncated  mean_tok
+algebra                     2929     91.1%         16       506
+counting_and_probability    1245     64.9%         19       773
+geometry                    1349     56.3%         47      1156
+intermediate_algebra        2198     58.2%        115      1388
+number_theory               1407     69.4%         76       965
+prealgebra                  2076     83.7%          8       439
+precalculus                 1292     60.4%         33      1187
+ALL                        12496     72.1%        314

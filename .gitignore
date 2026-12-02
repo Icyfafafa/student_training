@@ -4,5 +4,5 @@ data/
 logs/*
 !logs/.gitkeep
 __pycache__/
-# Full-MATH baseline outputs are large; share them out of band.
-results/math_full/
+# Raw per-job shard folders are large; the merged .jsonl.gz and summary.txt in results/math_full/ are tracked.
+results/math_full/*/

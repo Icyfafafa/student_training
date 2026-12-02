@@ -9,9 +9,9 @@ short LoRA update. Read [HANDOFF.md](HANDOFF.md) for goals, decisions, experimen
 - `baseline.py` – vLLM zero-shot baseline on all of MATH (train + test), thinking off. Also holds
   `last_boxed` / `is_correct` (math-verify), the grader to reuse everywhere.
 - `run_baseline.sbatch` – Slurm job: one vLLM process per allocated GPU (1-4), both models in turn.
-- `summarize.py` – merges shard outputs in `results/math_full/` and prints accuracy tables.
+- `summarize.py <job folder>` – merges shard outputs in `results/math_full/<jobid>/` and prints accuracy tables.
 - `baseline_mlx.py` – original Apple-Silicon script, reference only.
-- `results/` – earlier Mac baseline rows (GSM8K/MATH/DAPO). `results/math_full/` is git-ignored.
+- `results/` – earlier Mac baseline rows (GSM8K/MATH/DAPO). `results/math_full/` holds the full-MATH baseline (job 567710, 4 GPUs): `Qwen3-*.jsonl.gz` (read with `gzip -dc`, one row per problem with response/correct/truncated/n_tokens) and `summary.txt`. Per-job shard folders are git-ignored.
 - `.venv/`, `models/`, `data/`, `logs/` are git-ignored; recreate them (see below).
 
 ## Environment (UCSB cluster, Slurm)
