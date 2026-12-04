@@ -14,6 +14,9 @@ short LoRA update. Read [HANDOFF.md](HANDOFF.md) for goals, decisions, experimen
   Splits were selected on 0.6B's own samples, so measure 0.6B baselines/controls with fresh samples.
 - `pass_counts.py` – writes `results/math_full/pass16_counts.json` (correct out of 16 per problem, both models)
   from the git-ignored raw pass@16 jobs 569213 (0.6B) and 569214 (1.7B).
+- `teacher.py` – calls GPT-6 Luna (`gpt-6-luna`, high reasoning) with `prompts/{workedSolution,principle,mistake}.md`
+  plus one `train_pool` problem; appends to `teacher_outputs/<format>.jsonl`. Costs money: ask before running
+  it without `--dry-run`.
 - `run_baseline.sbatch` – Slurm job: one vLLM process per allocated GPU (1-4), both models in turn.
 - `summarize.py <job folder>` – merges shard outputs in `results/math_full/<jobid>/` and prints accuracy tables.
 - `baseline_mlx.py` – original Apple-Silicon script, reference only.
@@ -39,4 +42,5 @@ short LoRA update. Read [HANDOFF.md](HANDOFF.md) for goals, decisions, experimen
 - Ask before submitting Slurm jobs or pushing to git; the user runs those.
 - Keep code simple and short; this is basic stuff, don't over-engineer.
 - Keep train problems, controller reward problems and final test problems separate (HANDOFF.md).
-- API keys go in environment variables, never in files.
+- The API key lives only in `.env` (git-ignored). Never read, print, copy or commit `.env`; never put keys in
+  any other file.

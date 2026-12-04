@@ -6,3 +6,5 @@ logs/*
 __pycache__/
 # Raw per-job shard folders are large; the merged .jsonl.gz and summary.txt in results/math_full/ are tracked.
 results/math_full/*/
+# Secrets (API keys). Never commit.
+.env
