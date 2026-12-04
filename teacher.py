@@ -12,6 +12,7 @@ import argparse
 import json
 import os
 import random
+import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
@@ -76,12 +77,14 @@ def main():
                 print(f"[{i}/{len(todo)}] {r['id']} not saved, status={resp.status}", flush=True)
                 continue
             text = resp.output_text
-            # None when the response has no boxed answer to check against the key.
-            correct = is_correct(r["gold"], text) if last_boxed(text) else None
+            # The training material is what is inside the tags. Both are None if the model did not follow the format.
+            match = re.search(r"<solution>(.*)</solution>", text, re.DOTALL)
+            solution = match.group(1).strip() if match else None
+            correct = is_correct(r["gold"], solution) if solution and last_boxed(solution) else None
             f.write(json.dumps({"id": r["id"], "subject": r["subject"], "level": r["level"],
                                 "question": r["question"], "gold": r["gold"], "format": args.prompt,
                                 "model": resp.model, "effort": EFFORT, "request": build(r),
-                                "response": text, "correct": correct, "usage": resp.usage.model_dump()}) + "\n")
+                                "response": text, "solution": solution, "correct": correct, "usage": resp.usage.model_dump()}) + "\n")
             f.flush()
             print(f"[{i}/{len(todo)}] {r['id']} saved, correct={correct}, "
                   f"output tokens={resp.usage.output_tokens}", flush=True)
