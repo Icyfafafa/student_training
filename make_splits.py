@@ -10,6 +10,7 @@ import argparse
 import gzip
 import json
 import random
+import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -34,6 +35,11 @@ rate = {m: {i: c / 16 for i, c in counts.items()}
 mac = {r["question"].strip() for r in map(json.loads, open("results/baseline_Qwen3-0.6B.jsonl"))
        if r["set"].startswith("math_L")}
 
+def norm(question):
+    """Ignore spacing, $, braces and punctuation: MATH repeats some problems with only those changed."""
+    return re.sub(r"[^a-z0-9\\^_+\-=<>/*]", "", question.lower())
+
+
 # Filter, counting drops in order. load_math already skips solutions without a \boxed answer.
 rows = load_math()
 n_raw = sum(pq.read_metadata(f"data/hendrycks_math/{s}/{sp}-00000-of-00001.parquet").num_rows
@@ -48,6 +54,9 @@ dropped = {"no boxed answer": n_raw - len(rows)}
 for name, keep in filters[1:]:
     dropped[name] = len(rows) - len(kept := [r for r in rows if keep(r)])
     rows = kept
+unique = list({norm(r["question"]): r for r in rows}.values())
+dropped["duplicate"] = len(rows) - len(unique)
+rows = unique
 for r in rows:
     r["correct_0.6b"], r["correct_1.7b"] = base["0.6B"].get(r["id"]), base["1.7B"].get(r["id"])
     r["passrate_0.6b"], r["passrate_1.7b"] = rate["0.6B"][r["id"]], rate["1.7B"][r["id"]]
@@ -86,9 +95,9 @@ for name, split_rows in out.items():
         print(f"  {s:26s} L3 {c[s, 'Level 3']:5d}  L4 {c[s, 'Level 4']:5d}  L5 {c[s, 'Level 5']:5d}")
 
 print("\n2. Overlap checks")
-for key in ["id", "question"]:
-    seen = Counter(v for split_rows in out.values() for v in {r[key].strip() for r in split_rows})
-    assert all(n == 1 for n in seen.values()), f"{key} appears in more than one file"
+for key, value in [("id", lambda r: r["id"]), ("question", lambda r: norm(r["question"]))]:
+    seen = Counter(value(r) for split_rows in out.values() for r in split_rows)
+    assert all(n == 1 for n in seen.values()), f"{key} appears more than once"
 assert not any(r["question"].strip() in mac for r in out["reward"]), "Mac-baseline problem in reward"
 print(f"  OK: no shared id or question across files; none of {len(mac)} Mac-baseline problems in reward")
 
