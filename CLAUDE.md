@@ -8,9 +8,12 @@ short LoRA update. Read [HANDOFF.md](HANDOFF.md) for goals, decisions, experimen
 ## Layout
 - `baseline.py` – vLLM zero-shot baseline on all of MATH (train + test), thinking off.
 - `math_utils.py` – `load_math`, `last_boxed`, `is_correct` (math-verify): the grader to reuse everywhere.
-- `make_splits.py` – builds `splits/` (levels 3-4, no geometry, no [asy]): `test` (MATH test), `reward` and
-  `train_pool` (MATH train, disjoint), `teacher_pool` (train_pool rows 0.6B got wrong in the single-sample run).
-  Use these files; don't draw new splits. `spot_check.py` prints random problems from them.
+- `make_splits.py` – builds `splits/` (levels 3-5, no geometry, no [asy], 0.6B pass rate < 50% over 16
+  samples): `test` (MATH test), `reward` and `train_pool` (MATH train, disjoint); `teacher_pool` is now the same
+  rows as `train_pool`. Use these files; don't draw new splits. `spot_check.py` prints random problems from them.
+  Splits were selected on 0.6B's own samples, so measure 0.6B baselines/controls with fresh samples.
+- `pass_counts.py` – writes `results/math_full/pass16_counts.json` (correct out of 16 per problem, both models)
+  from the git-ignored raw pass@16 jobs 569213 (0.6B) and 569214 (1.7B).
 - `run_baseline.sbatch` – Slurm job: one vLLM process per allocated GPU (1-4), both models in turn.
 - `summarize.py <job folder>` – merges shard outputs in `results/math_full/<jobid>/` and prints accuracy tables.
 - `baseline_mlx.py` – original Apple-Silicon script, reference only.

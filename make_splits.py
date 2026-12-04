@@ -1,6 +1,8 @@
-"""Build filtered MATH splits (levels 3-4, no geometry, no [asy]) into splits/:
+"""Build filtered MATH splits (levels 3-5, no geometry, no [asy], 0.6B pass rate under 50%) into splits/:
 test.jsonl (MATH test), reward.jsonl and train_pool.jsonl (MATH train). Stratified by subject.
-Also teacher_pool.jsonl: the train_pool rows the 0.6B baseline got wrong.
+The pass rate is the share of 0.6B's 16 samples that were correct (results/math_full/pass16_counts.json,
+written by pass_counts.py). Also teacher_pool.jsonl: now the same rows as train_pool, since every one of
+them already passes the pass-rate filter.
 
     python make_splits.py [--no-include-precalc] [--seed 0] [--test-per-subject 200] [--reward-per-subject 60]
 """
@@ -20,12 +22,15 @@ ap.add_argument("--include-precalc", action=argparse.BooleanOptionalAction, defa
 ap.add_argument("--seed", type=int, default=0)
 ap.add_argument("--test-per-subject", type=int, default=200)
 ap.add_argument("--reward-per-subject", type=int, default=60)
+ap.add_argument("--max-passrate", type=float, default=0.5, help="keep problems with 0.6B pass rate below this")
 ap.add_argument("--out-dir", default="splits")
 args = ap.parse_args()
 
 # Baseline correctness by id, and the old Mac baseline problems (no ids, so match by question text).
 base = {m: {r["id"]: r["correct"] for r in map(json.loads, gzip.open(f"results/math_full/Qwen3-{m}.jsonl.gz", "rt"))}
         for m in ["0.6B", "1.7B"]}
+rate = {m: {i: c / 16 for i, c in counts.items()}
+        for m, counts in json.load(open("results/math_full/pass16_counts.json")).items()}
 mac = {r["question"].strip() for r in map(json.loads, open("results/baseline_Qwen3-0.6B.jsonl"))
        if r["set"].startswith("math_L")}
 
@@ -34,16 +39,18 @@ rows = load_math()
 n_raw = sum(pq.read_metadata(f"data/hendrycks_math/{s}/{sp}-00000-of-00001.parquet").num_rows
             for s in MATH_SUBJECTS for sp in ["train", "test"])
 filters = [("no boxed answer", lambda r: True),
-           ("level not 3/4", lambda r: r["level"] in ("Level 3", "Level 4")),
+           ("level not 3-5", lambda r: r["level"] in ("Level 3", "Level 4", "Level 5")),
            ("geometry", lambda r: r["subject"] != "geometry"),
            ("[asy]", lambda r: "[asy]" not in r["question"]),
-           ("precalc", lambda r: args.include_precalc or r["subject"] != "precalculus")]
+           ("precalc", lambda r: args.include_precalc or r["subject"] != "precalculus"),
+           ("0.6B passrate", lambda r: rate["0.6B"][r["id"]] < args.max_passrate)]
 dropped = {"no boxed answer": n_raw - len(rows)}
 for name, keep in filters[1:]:
     dropped[name] = len(rows) - len(kept := [r for r in rows if keep(r)])
     rows = kept
 for r in rows:
     r["correct_0.6b"], r["correct_1.7b"] = base["0.6B"].get(r["id"]), base["1.7B"].get(r["id"])
+    r["passrate_0.6b"], r["passrate_1.7b"] = rate["0.6B"][r["id"]], rate["1.7B"][r["id"]]
 
 # Split per subject with a fixed seed.
 rng = random.Random(args.seed)
@@ -64,8 +71,8 @@ Path(args.out_dir).mkdir(exist_ok=True)
 for name, split_rows in out.items():
     with open(f"{args.out_dir}/{name}.jsonl", "w") as f:
         f.writelines(json.dumps(r) + "\n" for r in split_rows)
-# Teacher pool: train_pool problems the 0.6B student got wrong (a subset of train_pool, not a separate split).
-teacher = [r for r in out["train_pool"] if r["correct_0.6b"] is False]
+# Teacher pool: every train_pool problem is one the 0.6B student mostly fails, so it is the whole train_pool.
+teacher = out["train_pool"]
 with open(f"{args.out_dir}/teacher_pool.jsonl", "w") as f:
     f.writelines(json.dumps(r) + "\n" for r in teacher)
 print(f"teacher_pool: {len(teacher)} rows " + str(dict(sorted(Counter(r["subject"] for r in teacher).items()))))
@@ -76,7 +83,7 @@ for name, split_rows in out.items():
     c = Counter((r["subject"], r["level"]) for r in split_rows)
     print(f"{name} ({len(split_rows)} rows)")
     for s in sorted({s for s, _ in c}):
-        print(f"  {s:26s} L3 {c[s, 'Level 3']:5d}  L4 {c[s, 'Level 4']:5d}")
+        print(f"  {s:26s} L3 {c[s, 'Level 3']:5d}  L4 {c[s, 'Level 4']:5d}  L5 {c[s, 'Level 5']:5d}")
 
 print("\n2. Overlap checks")
 for key in ["id", "question"]:
@@ -85,18 +92,15 @@ for key in ["id", "question"]:
 assert not any(r["question"].strip() in mac for r in out["reward"]), "Mac-baseline problem in reward"
 print(f"  OK: no shared id or question across files; none of {len(mac)} Mac-baseline problems in reward")
 
-print("\n3. Baseline accuracy (0.6B / 1.7B); ! = 0.6B below 15% or above 90%")
-for name in ["reward", "test"]:
+print("\n3. Mean pass rate over 16 samples (0.6B / 1.7B)")
+for name, split_rows in out.items():
     print(name)
     by = defaultdict(list)
-    for r in out[name]:
+    for r in split_rows:
         by[r["subject"]].append(r)
     for s, rs in sorted(by.items()):
-        acc = {m: sum(bool(r[f"correct_{m}"]) for r in rs) / len(rs) for m in ["0.6b", "1.7b"]}
-        missing = sum(r["correct_0.6b"] is None or r["correct_1.7b"] is None for r in rs)
-        flag = " !" if not 0.15 <= acc["0.6b"] <= 0.90 else ""
-        print(f"  {s:26s} n={len(rs):4d}  {acc['0.6b']:6.1%}  {acc['1.7b']:6.1%}{flag}"
-              + (f"  ({missing} missing baseline rows)" if missing else ""))
+        m6, m17 = (sum(r[f"passrate_{m}"] for r in rs) / len(rs) for m in ["0.6b", "1.7b"])
+        print(f"  {s:26s} n={len(rs):4d}  {m6:6.1%}  {m17:6.1%}")
 
 print(f"\n4. Dropped by each filter (applied in order, from {n_raw} raw problems)")
 for name, n in dropped.items():
