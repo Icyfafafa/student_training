@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 Class project: learn a small controller that picks how a frozen teacher (Luna, via API) writes training
-material for a small student (Qwen3-0.6B, later Qwen3-1.7B): worked solution, principle-first
+material for a small student (Qwen3-0.6B, later Qwen3-1.7B): math-only solution, principle-first
 explanation, or mistake-focused correction. Reward = student improvement on new MATH problems after a
 short LoRA update. Read [HANDOFF.md](HANDOFF.md) for goals, decisions, experiment rules and status.
 
@@ -14,7 +14,7 @@ short LoRA update. Read [HANDOFF.md](HANDOFF.md) for goals, decisions, experimen
   Splits were selected on 0.6B's own samples, so measure 0.6B baselines/controls with fresh samples.
 - `pass_counts.py` – writes `results/math_full/pass16_counts.json` (correct out of 16 per problem, both models)
   from the git-ignored raw pass@16 jobs 569213 (0.6B) and 569214 (1.7B).
-- `teacher.py` – calls GPT-6 Luna (`gpt-6-luna`, high reasoning) with `prompts/{workedSolution,principle,mistake}.md`
+- `teacher.py` – calls GPT-6 Luna (`gpt-6-luna`, high reasoning) with `prompts/{mathOnly,principle,mistake}.md`
   plus one `train_pool` problem; appends to `teacher_outputs/<format>.jsonl`. Costs money: ask before running
   it without `--dry-run`.
 - `teacher_outputs/viewer.html` – browse the three teacher outputs next to the official solution, with API costs;

@@ -28,7 +28,7 @@ ROOT = Path(__file__).parent
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--prompt", required=True, choices=["workedSolution", "principle", "mistake"])
+    ap.add_argument("--prompt", required=True, choices=["mathOnly", "principle", "mistake"])
     ap.add_argument("--n", type=int, default=1, help="number of problems")
     ap.add_argument("--subject", help="only this subject, e.g. intermediate_algebra")
     ap.add_argument("--seed", type=int, default=0)

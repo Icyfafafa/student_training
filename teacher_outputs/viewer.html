@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Teacher outputs</title>
-<!-- Keep this file next to workedSolution.jsonl, principle.jsonl, mistake.jsonl and solutions.jsonl.
+<!-- Keep this file next to mathOnly.jsonl, principle.jsonl, mistake.jsonl and solutions.jsonl.
      Open it and pick those four files, or run `python -m http.server` in the folder to load them automatically.
      Math and markdown rendering use CDN scripts, so it needs internet. -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
@@ -42,9 +42,9 @@
 <script>
 // GPT-6 Luna standard prices, USD per 1M tokens (developers.openai.com/api/docs/models/gpt-6-luna, Dec 2026).
 const PRICE = { input: 0.10, cached: 0.01, cacheWrite: 0.125, output: 0.50 };
-const FORMATS = ["workedSolution", "principle", "mistake"];
+const FORMATS = ["mathOnly", "principle", "mistake"];
 const POOL_SIZE = 2100;  // problems in splits/train_pool.jsonl
-const data = { workedSolution: {}, principle: {}, mistake: {}, solutions: {} };
+const data = { mathOnly: {}, principle: {}, mistake: {}, solutions: {} };
 let ids = [], current = 0;
 const $ = id => document.getElementById(id);
 
