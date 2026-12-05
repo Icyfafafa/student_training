@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teacher outputs</title>
+<!-- Keep this file next to workedSolution.jsonl, principle.jsonl, mistake.jsonl and solutions.jsonl.
+     Open it and pick those four files, or run `python -m http.server` in the folder to load them automatically.
+     Math and markdown rendering use CDN scripts, so it needs internet. -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0; padding: 16px; background: #f4f4f5; color: #18181b; }
+  .box { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 12px 16px; margin-bottom: 12px; overflow-x: auto; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; align-items: start; }
+  .cols .box { margin: 0; }
+  h2 { font-size: 16px; margin: 0 0 4px; }
+  .meta { color: #666; font-size: 13px; }
+  .ok { color: #15803d; font-weight: 600; } .bad { color: #b91c1c; font-weight: 600; }
+  table { border-collapse: collapse; font-size: 13px; }
+  td, th { border: 1px solid #ddd; padding: 3px 10px; text-align: right; }
+  td:first-child, th:first-child { text-align: left; }
+  nav { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  button, select, input { font: inherit; padding: 4px 10px; }
+  pre.raw { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div class="box" id="loader">Select the .jsonl files (all four at once):
+  <input type="file" id="files" multiple accept=".jsonl"></div>
+<div id="app" hidden>
+  <div class="box" id="costs"></div>
+  <nav>
+    <button id="prev">&larr; Prev</button><button id="next">Next &rarr;</button>
+    <select id="pick"></select><span id="pos"></span>
+    <label><input type="checkbox" id="raw"> raw text</label>
+  </nav>
+  <div class="box" id="problem"></div>
+  <div class="cols" id="outputs"></div>
+</div>
+<script>
+// GPT-6 Luna standard prices, USD per 1M tokens (developers.openai.com/api/docs/models/gpt-6-luna, Dec 2026).
+const PRICE = { input: 0.10, cached: 0.01, cacheWrite: 0.125, output: 0.50 };
+const FORMATS = ["workedSolution", "principle", "mistake"];
+const POOL_SIZE = 2100;  // problems in splits/train_pool.jsonl
+const data = { workedSolution: {}, principle: {}, mistake: {}, solutions: {} };
+let ids = [], current = 0;
+const $ = id => document.getElementById(id);
+
+function cost(u) {  // output_tokens already includes the reasoning tokens
+  const d = u.input_tokens_details || {}, cached = d.cached_tokens || 0, written = d.cache_write_tokens || 0;
+  return ((u.input_tokens - cached - written) * PRICE.input + cached * PRICE.cached +
+          written * PRICE.cacheWrite + u.output_tokens * PRICE.output) / 1e6;
+}
+const usd = x => "$" + (x < 0.01 ? x.toFixed(5) : x.toFixed(3));
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+
+// Rewrite the few LaTeX features in MATH's solutions that KaTeX does not support.
+function forKatex(tex) {
+  if (tex.startsWith("\\begin{tabular}")) tex = tex.replace(/tabular/g, "array").replace(/\$/g, "");
+  return tex.replace(/eqnarray/g, "align").replace(/\\renewcommand\{\\arraystretch\}\{[^}]*\}/g, "")
+    .replace(/@\{(?:\{[^{}]*\}|[^{}])*\}/g, "");
+}
+
+// Markdown + LaTeX: set the math aside so markdown cannot eat its backslashes, then put it back as KaTeX.
+function render(text) {
+  if ($("raw").checked || !window.katex || !window.marked) return `<pre class="raw">${esc(text)}</pre>`;
+  const math = [];
+  const keep = html => `@@${math.push(html) - 1}@@`;
+  const pattern = /\\\$|\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|(\\begin\{(\w+\*?)\}[\s\S]+?\\end\{\5\})|\$((?:\\[\s\S]|[^$\\])+?)\$/g;
+  const body = text.replace(pattern, (m, dd, br, par, env, _name, inline) => {
+    if (m === "\\$") return keep("$");
+    const tex = dd ?? br ?? par ?? env ?? inline;
+    return keep(katex.renderToString(forKatex(tex), { displayMode: !!(dd || br || env), throwOnError: false }));
+  });
+  return marked.parse(esc(body)).replace(/@@(\d+)@@/g, (_, i) => math[i]);
+}
+
+function addFile(name, text) {
+  const key = name.replace(/\.jsonl$/, "");
+  if (!(key in data)) return;
+  data[key] = {};
+  for (const line of text.split("\n")) if (line.trim()) { const r = JSON.parse(line); data[key][r.id] = r; }
+}
+
+function start() {
+  ids = [...new Set(FORMATS.flatMap(f => Object.keys(data[f])))].sort();
+  if (!ids.length) return;
+  $("loader").hidden = Object.values(data).every(d => Object.keys(d).length);
+  $("app").hidden = false;
+  $("pick").innerHTML = ids.map((id, i) => `<option value="${i}">${id}</option>`).join("");
+  showCosts();
+  show(0);
+}
+
+function showCosts() {
+  let rows = "", total = 0, n = 0, projected = 0;
+  for (const f of FORMATS) {
+    const all = Object.values(data[f]);
+    if (!all.length) continue;
+    const sum = fn => all.reduce((a, r) => a + fn(r), 0);
+    const c = sum(r => cost(r.usage)), mean = fn => Math.round(sum(fn) / all.length);
+    total += c; n += all.length; projected += c / all.length * POOL_SIZE;
+    rows += `<tr><td>${f}</td><td>${all.length}</td><td>${sum(r => r.correct === true)}/${all.length}</td>
+      <td>${mean(r => r.usage.input_tokens)}</td><td>${mean(r => r.usage.output_tokens)}</td>
+      <td>${mean(r => r.usage.output_tokens_details?.reasoning_tokens || 0)}</td>
+      <td>${mean(r => (r.solution || "").length)}</td><td>${usd(c)}</td><td>${usd(c / all.length)}</td>
+      <td>${usd(c / all.length * POOL_SIZE)}</td></tr>`;
+  }
+  $("costs").innerHTML = `<h2>API cost: ${usd(total)} for ${n} saved responses</h2>
+    <table><tr><th>format</th><th>n</th><th>correct</th><th>mean input tok</th><th>mean output tok</th>
+    <th>of which reasoning</th><th>mean solution chars</th><th>cost</th><th>per problem</th>
+    <th>all ${POOL_SIZE} problems</th></tr>${rows}</table>
+    <div class="meta">All of train_pool in the loaded formats: about ${usd(projected)}. Prices per 1M tokens:
+    input $${PRICE.input}, cached $${PRICE.cached}, cache write $${PRICE.cacheWrite}, output $${PRICE.output}
+    (standard tier). Failed or unsaved requests are not counted.</div>`;
+}
+
+function show(i) {
+  current = (i + ids.length) % ids.length;
+  const id = ids[current];
+  const any = FORMATS.map(f => data[f][id]).find(Boolean);
+  const official = data.solutions[id]?.official_solution;
+  $("pick").value = current;
+  $("pos").textContent = `${current + 1} / ${ids.length}`;
+  $("problem").innerHTML = `<h2>${id}</h2><div class="meta">${any.subject} &middot; ${any.level}</div>
+    ${render(any.question)}<div><b>Answer key:</b> ${render("$" + any.gold + "$")}</div>`;
+  const card = (title, meta, body) => `<div class="box"><h2>${title}</h2><div class="meta">${meta}</div>${body}</div>`;
+  $("outputs").innerHTML = card("Official solution", "MATH dataset",
+      official ? render(official) : "<p>Load solutions.jsonl to see this.</p>") +
+    FORMATS.map(f => {
+      const r = data[f][id];
+      if (!r) return card(f, "", "<p>No output for this problem.</p>");
+      const mark = r.correct === true ? '<span class="ok">correct</span>'
+        : r.correct === false ? '<span class="bad">wrong</span>' : '<span class="bad">no checkable answer</span>';
+      const u = r.usage;
+      return card(f, `${mark} &middot; ${usd(cost(u))} &middot; ${u.input_tokens} in / ${u.output_tokens} out
+        (${u.output_tokens_details?.reasoning_tokens || 0} reasoning) &middot; ${(r.solution || "").length} chars`,
+        r.solution ? render(r.solution) : "<p><b>No &lt;solution&gt; tags; full response:</b></p>" + render(r.response));
+    }).join("");
+}
+
+$("files").onchange = async e => {
+  for (const file of e.target.files) addFile(file.name, await file.text());
+  start();
+};
+$("prev").onclick = () => show(current - 1);
+$("next").onclick = () => show(current + 1);
+$("pick").onchange = e => show(+e.target.value);
+$("raw").onchange = () => show(current);
+document.onkeydown = e => {
+  if ($("app").hidden || e.target.tagName === "SELECT") return;
+  if (e.key === "ArrowLeft") show(current - 1);
+  if (e.key === "ArrowRight") show(current + 1);
+};
+// Auto-load when served over http; browsers block this for a double-clicked file, so the file picker stays.
+(async () => {
+  for (const key of Object.keys(data)) {
+    try { const res = await fetch(key + ".jsonl"); if (res.ok) addFile(key + ".jsonl", await res.text()); } catch {}
+  }
+  start();
+})();
+</script>
+</body>
+</html>
