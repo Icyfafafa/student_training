@@ -8,3 +8,5 @@ __pycache__/
 results/math_full/*/
 # Secrets (API keys). Never commit.
 .env
+pilot_downloads/
+personal_notes\pilot_3880_review

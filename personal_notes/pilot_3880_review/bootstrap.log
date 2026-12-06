@@ -1,0 +1,23 @@
+Job 3880 on ecigpu-29; durable output /cs/student/bingyu_yang/291k/runs/pilot-3880
+Storage preflight: minimum 512 MiB; quota 530432 KiB; filesystem 2956189696 KiB
+Node-local workspace /tmp/student-pilot-3880.pR5itA
+TARGET SOURCE                         FSTYPE
+/      rpool/data/subvol-70143-disk-0 zfs
+Fetching 10 files:   0%|          | 0/10 [00:00<?, ?it/s]Fetching 10 files:  80%|████████  | 8/10 [00:00<00:00, 32.20it/s]Fetching 10 files: 100%|██████████| 10/10 [00:14<00:00,  1.50s/it]
+Prepared Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca in /tmp/student-pilot-3880.pR5itA/model
+integration: completed
+prepare: completed
+smoke: completed
+stress-mathOnly: completed
+stress-principle: completed
+stress-mistake: completed
+E01: completed
+E02: completed
+E03: completed
+E04: completed
+E05: completed
+E06: completed
+E07: completed
+E08: completed
+E09: completed
+E10: completed

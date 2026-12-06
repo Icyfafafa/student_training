@@ -1,0 +1,23 @@
+{
+  "status": "completed",
+  "training": {
+    "step": 100,
+    "data_position": 100,
+    "train_seconds": 25.44832550920546,
+    "sequence_tokens": 57516,
+    "supervised_tokens": 48143,
+    "padding_tokens": 0,
+    "peak_allocated": 7087099392,
+    "peak_reserved": 9435086848,
+    "updated_steps": 100,
+    "status": "completed",
+    "checkpoint": "step-0100",
+    "tokens_per_second": 2260.1094118823125
+  },
+  "evaluation": {
+    "status": "skipped",
+    "reason": "Development baseline unavailable or save window reached"
+  },
+  "wall_seconds": 33.473069885745645,
+  "process_log": "process-1796558343816525551.log"
+}

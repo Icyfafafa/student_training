@@ -1,0 +1,6 @@
+test_real_qwen_default_adapter (test_model.RealGPUIntegrationTests.test_real_qwen_default_adapter) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 11.286s
+
+OK
