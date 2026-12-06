@@ -6,9 +6,17 @@ reward problems (splits/reward.jsonl). The k-th round of a subject uses the same
 so formats are compared on equal problems. Rounds are logged to results/controller/<run>/log.jsonl, and a rerun
 with the same --run resumes from the log.
 
-    python controller.py --backend fake --rounds 180      # test the loop, no GPU
-    python controller.py --backend lora --run pilot        # once student.lora_accuracy exists
-    python simulate.py                                     # how many rounds the fake student needs
+--policy picks the format each round. Baselines use the same loop, problems and training, so only the choice differs:
+  thompson         the controller (default)
+  fixed:<format>   always mathOnly, principle or mistake, e.g. fixed:principle
+  random           a uniformly random format each round
+  official         MATH's own solutions to the same problems
+  none             no training: the reward is just the noise of re-measuring the untrained student
+
+    python controller.py --backend fake --rounds 180                   # test the loop, no GPU
+    python controller.py --backend fake --policy fixed:mistake         # a baseline
+    python controller.py --backend lora --run pilot                    # once student.lora_accuracy exists
+    python simulate.py                                                 # how many rounds the fake student needs
 """
 import argparse
 import json
@@ -25,10 +33,24 @@ def thompson(rewards, sigma, rng):
     return max(FORMATS, key=lambda fmt: draw(rewards[fmt]))
 
 
+def make_policy(name, sigma):
+    """policy(rewards for this subject, rng) -> the format to train on this round ("none" = no training)."""
+    if name == "thompson":
+        return lambda rewards, rng: thompson(rewards, sigma, rng)
+    if name == "random":
+        return lambda rewards, rng: rng.choice(FORMATS)
+    if name in ["official", "none"]:
+        return lambda rewards, rng: name
+    if name.startswith("fixed:") and name[6:] in FORMATS:
+        return lambda rewards, rng: name[6:]
+    raise SystemExit(f"unknown --policy {name}; use thompson, random, official, none or fixed:<{'|'.join(FORMATS)}>")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--backend", choices=["fake", "lora"], default="fake")
-    ap.add_argument("--run", default="fake")
+    ap.add_argument("--policy", default="thompson", help="thompson, fixed:<format>, random, official or none")
+    ap.add_argument("--run", help="run folder name (default: <backend>_<policy>)")
     ap.add_argument("--rounds", type=int, default=180, help="total rounds, including ones already logged")
     ap.add_argument("--n", type=int, default=100, help="training problems per round")
     ap.add_argument("--sigma", type=float, default=0.05, help="assumed noise of one reward")
@@ -36,6 +58,8 @@ def main():
     ap.add_argument("--gap", type=float, default=0.03, help="fake: how far the planted best format is ahead")
     ap.add_argument("--train-noise", type=float, default=0.02, help="fake: sd of run-to-run training noise")
     args = ap.parse_args()
+    policy_fn = make_policy(args.policy, args.sigma)
+    args.run = args.run or f"{args.backend}_{args.policy.replace(':', '_')}"
     if args.backend == "fake":
         accuracy = make_fake(args.gap, args.train_noise, seed=args.seed)
     else:
@@ -51,7 +75,9 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     log_path = out / "log.jsonl"
     log = [json.loads(line) for line in log_path.open()] if log_path.exists() else []
-    rewards = {s: {fmt: [] for fmt in FORMATS} for s in subjects}
+    if any(row["policy"] != args.policy for row in log):
+        raise SystemExit(f"{log_path} was made with another --policy; pick a different --run")
+    rewards = {s: defaultdict(list, {fmt: [] for fmt in FORMATS}) for s in subjects}
     for row in log:
         rewards[row["subject"]][row["format"]].append(row["reward"])
     base_path = out / "base.json"  # untrained accuracy per subject, measured once
@@ -64,28 +90,32 @@ def main():
             if subject not in base:
                 base[subject] = accuracy([], reward_rows[subject])
                 base_path.write_text(json.dumps(base, indent=1))
-            fmt = thompson(rewards[subject], args.sigma, rng)
+            fmt = policy_fn(rewards[subject], rng)
             k = t // len(subjects)  # how many rounds this subject had before
-            ids = sorted(i for i in examples[fmt] if examples[fmt][i]["subject"] == subject)
-            ids = random.Random(f"{args.seed}/{subject}/{k}").sample(ids, min(args.n, len(ids)))
+            ids = []
+            if fmt != "none":
+                ids = sorted(i for i in examples[fmt] if examples[fmt][i]["subject"] == subject)
+                ids = random.Random(f"{args.seed}/{subject}/{k}").sample(ids, min(args.n, len(ids)))
             acc = accuracy([examples[fmt][i] for i in ids], reward_rows[subject])
             reward = acc - base[subject]
             rewards[subject][fmt].append(reward)
-            f.write(json.dumps({"round": t, "subject": subject, "format": fmt, "accuracy": acc,
+            f.write(json.dumps({"round": t, "policy": args.policy, "subject": subject, "format": fmt, "accuracy": acc,
                                 "base": base[subject], "reward": reward, "ids": ids}) + "\n")
             f.flush()
             print(f"[{t}] {subject:26s} {fmt:10s} acc={acc:.3f} reward={reward:+.3f}", flush=True)
 
-    print(f"\n{'subject':26s} " + " ".join(f"{fmt:>17s}" for fmt in FORMATS) + "  best")
+    columns = FORMATS + sorted({fmt for s in subjects for fmt in rewards[s]} - set(FORMATS))
+    print(f"\n{'subject':26s} " + " ".join(f"{fmt:>17s}" for fmt in columns) + "  best")
     policy = {}
     for s in subjects:
         means = {fmt: sum(r) / len(r) if r else float("nan") for fmt, r in rewards[s].items()}
         policy[s] = max(FORMATS, key=lambda fmt: sum(rewards[s][fmt]) / (len(rewards[s][fmt]) + 1))  # posterior mean
-        cells = " ".join(f"{means[fmt]:+.3f} (n={len(rewards[s][fmt]):3d})" for fmt in FORMATS)
+        cells = " ".join(f"{means.get(fmt, float('nan')):+.3f} (n={len(rewards[s][fmt]):3d})" for fmt in columns)
         gains = fake_gains(s, args.gap, args.seed)
         true_best = f"  true best: {max(gains, key=gains.get)}" if args.backend == "fake" else ""
-        print(f"{s:26s} {cells}  {policy[s]}{true_best}")
-    (out / "policy.json").write_text(json.dumps(policy, indent=1))
+        print(f"{s:26s} {cells}  {policy[s] if args.policy == 'thompson' else '-'}{true_best}")
+    if args.policy == "thompson":  # baselines don't learn a policy
+        (out / "policy.json").write_text(json.dumps(policy, indent=1))
 
 
 if __name__ == "__main__":

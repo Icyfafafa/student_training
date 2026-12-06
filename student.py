@@ -21,11 +21,16 @@ def read_jsonl(path):
 
 
 def load_examples():
-    """{format: {problem id: example}} for the train_ready problems (all three formats usable)."""
-    ready = {r["id"] for r in read_jsonl("splits/train_ready.jsonl")}
-    return {fmt: {r["id"]: {k: r[k] for k in ["id", "subject", "level", "format", "question", "solution"]}
-                  for r in read_jsonl(f"teacher_outputs/{fmt}.jsonl") if r["id"] in ready}
-            for fmt in FORMATS}
+    """{format: {problem id: example}} for the train_ready problems (all three formats usable), plus "official":
+    MATH's own solutions to the same problems (a baseline)."""
+    ready = {r["id"]: r for r in read_jsonl("splits/train_ready.jsonl")}
+    examples = {fmt: {r["id"]: {k: r[k] for k in ["id", "subject", "level", "format", "question", "solution"]}
+                      for r in read_jsonl(f"teacher_outputs/{fmt}.jsonl") if r["id"] in ready}
+                for fmt in FORMATS}
+    examples["official"] = {r["id"]: {**{k: ready[r["id"]][k] for k in ["id", "subject", "level", "question"]},
+                                      "format": "official", "solution": r["official_solution"]}
+                            for r in read_jsonl("teacher_outputs/solutions.jsonl") if r["id"] in ready}
+    return examples
 
 
 # ---- fake backend ----
@@ -47,7 +52,8 @@ def make_fake(gap=0.03, train_noise=0.02, samples=4, seed=0):
     def accuracy(examples, eval_rows):
         gain = 0.0
         if examples:
-            gain = fake_gains(examples[0]["subject"], gap, seed)[examples[0]["format"]] + rng.gauss(0, train_noise)
+            # "official" (MATH's solutions) has no planted gain: only training noise.
+            gain = fake_gains(examples[0]["subject"], gap, seed).get(examples[0]["format"], 0.0) + rng.gauss(0, train_noise)
         hits = [rng.random() < min(1.0, max(0.0, r["passrate_0.6b"] + gain)) for r in eval_rows for _ in range(samples)]
         return sum(hits) / len(hits)
     return accuracy
