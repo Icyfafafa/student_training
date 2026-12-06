@@ -17,6 +17,10 @@ short LoRA update. Read [HANDOFF.md](HANDOFF.md) for goals, decisions, experimen
 - `teacher.py` – calls GPT-6 Luna (`gpt-6-luna`, high reasoning) with `prompts/{mathOnly,principle,mistake}.md`
   plus one `train_pool` problem; appends to `teacher_outputs/<format>.jsonl`. Costs money: ask before running
   it without `--dry-run`.
+- `split_correct.py` – keeps only usable teacher rows in `teacher_outputs/<format>.jsonl` (others move to
+  `teacher_outputs/rejected/`) and writes `splits/train_ready.jsonl` (usable in all three formats) and
+  `splits/train_rerun.jsonl`. Train only on ids in `train_ready`; it grows after reruns. Rows with `regraded: true`
+  were rejected by `is_correct` for formatting only (matrix row spacing, `M =`, trailing period, choice letter).
 - `teacher_outputs/viewer.html` – browse the three teacher outputs next to the official solution, with API costs;
   `export_solutions.py` writes the `teacher_outputs/solutions.jsonl` it needs.
 - `run_baseline.sbatch` – Slurm job: one vLLM process per allocated GPU (1-4), both models in turn.
