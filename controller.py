@@ -4,7 +4,8 @@ Each round picks a subject (round robin), then a format by Thompson sampling. Th
 train_ready problems of that subject written in that format; the reward is its accuracy gain on that subject's
 reward problems (splits/reward.jsonl). The k-th round of a subject uses the same problems whatever the format,
 so formats are compared on equal problems. Rounds are logged to results/controller/<run>/log.jsonl, and a rerun
-with the same --run resumes from the log.
+with the same --run resumes from the log. The reward is the accuracy change since the subject's previous round
+(the first time: since the untrained student), because the LoRA student keeps training across rounds.
 
 --policy picks the format each round. Baselines use the same loop, problems and training, so only the choice differs:
   thompson         the controller (default)
@@ -89,8 +90,10 @@ def run(args, policy_fn, out):
     if any(row["policy"] != args.policy for row in log):
         raise SystemExit(f"{log_path} was made with another --policy; pick a different --run")
     rewards = {s: defaultdict(list, {fmt: [] for fmt in FORMATS}) for s in subjects}
+    last = {}  # each subject's accuracy after its latest round (the student keeps training across rounds)
     for row in log:
         rewards[row["subject"]][row["format"]].append(row["reward"])
+        last[row["subject"]] = row["accuracy"]
     base_path = out / "base.json"  # untrained accuracy per subject, measured once
     base = json.loads(base_path.read_text()) if base_path.exists() else {}
     rng = random.Random(f"{args.seed}/{len(log)}")
@@ -136,7 +139,10 @@ def run(args, policy_fn, out):
                 acc = measurement["accuracy"]
             else:
                 acc = accuracy([examples[fmt][i] for i in ids], reward_rows[subject])
-            reward = acc - base[subject]
+            # Gain from this round only: compare with this subject's previous measurement (the untrained base
+            # the first time). Comparing with the base would credit this round with all earlier training.
+            reward = acc - last.get(subject, base[subject])
+            last[subject] = acc
             rewards[subject][fmt].append(reward)
             row = {"round": t, "policy": args.policy, "subject": subject, "format": fmt, "accuracy": acc,
                    "base": base[subject], "reward": reward, "ids": ids}
