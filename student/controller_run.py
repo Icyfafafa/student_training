@@ -55,6 +55,11 @@ class ControllerRun:
                                                 optimizer_options=optimizer)
         else:
             self.backend = StudentBackend.restore(checkpoint, base, training, runtime)
+        self.vllm = None  # "eval_backend": "vllm" grades Reward with vLLM instead of Transformers generate
+        if config.get("eval_backend", "transformers") == "vllm":
+            from student.vllm_eval import VLLMEvaluator
+            self.vllm = VLLMEvaluator(model_dir, config["dtype"], lora.rank, config.get("eval_samples", 4),
+                                      config.get("vllm_gpu_memory", 0.35))
         state = self.backend.state
         steps = log[-1]["student"]["global"]["steps"] if log else 0
         ahead = state is not None and int(state.round.id) == len(log)
@@ -74,6 +79,8 @@ class ControllerRun:
         return [row["id"] for row in rows[:self.reward_limit]]
 
     def measure(self, name, ids, output, *, base_only=False):
+        if self.vllm:
+            return self.vllm.evaluate(self.backend.student, ids, output, seed=self.reward_seed, base_only=base_only)
         report = self.backend.reward(name, ids, output, seed=self.reward_seed, batch_size=self.reward_batch_size,
                                      base_only=base_only, stop_requested=self.stop)
         return report if report["status"] == "completed" else None
