@@ -3,10 +3,8 @@
     accuracy(examples, eval_rows) -> fraction of eval_rows the student gets right after training on examples
     ([] = the untrained student).
 
-Two versions of it:
-  make_fake(...)  a fake student with a planted best format per subject plus noise, to test the controller
-                  without GPUs.
-  lora_accuracy   the real thing: train a fresh LoRA on the examples, then grade the student on eval_rows.
+make_fake(...) provides a synthetic student for testing the controller without GPUs.
+The stateful implementation is in student.controller_backend.
 """
 import json
 import random
@@ -17,7 +15,8 @@ ROOT = Path(__file__).parent
 
 
 def read_jsonl(path):
-    return [json.loads(line) for line in (ROOT / path).open()]
+    with (ROOT / path).open(encoding="utf-8") as stream:
+        return [json.loads(line) for line in stream]
 
 
 def load_examples():
@@ -57,11 +56,4 @@ def make_fake(gap=0.03, train_noise=0.02, samples=4, seed=0):
         hits = [rng.random() < min(1.0, max(0.0, r["passrate_0.6b"] + gain)) for r in eval_rows for _ in range(samples)]
         return sum(hits) / len(hits)
     return accuracy
-
-
-# ---- LoRA backend ----
-def lora_accuracy(examples, eval_rows):
-    """Train a fresh LoRA on examples (dicts with question and solution; [] means no training), sample the
-    student on every eval_rows question and return the fraction correct, graded with math_utils.is_correct."""
-    raise NotImplementedError("plug in the LoRA training and eval here")
 

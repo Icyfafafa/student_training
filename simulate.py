@@ -10,7 +10,7 @@ import random
 from collections import defaultdict
 
 from controller import thompson
-from student import FORMATS, fake_gains, make_fake, read_jsonl
+from controller_student import FORMATS, fake_gains, make_fake, read_jsonl
 
 CHECKPOINTS = [3, 6, 9, 12, 18, 24, 30, 45, 60]  # rounds per subject
 
