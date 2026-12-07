@@ -6,7 +6,11 @@ explanation, or mistake-focused correction. Reward = student improvement on new 
 short LoRA update. Read [HANDOFF.md](HANDOFF.md) for goals, decisions, experiment rules and status.
 
 ## Layout
-- `baseline.py` – vLLM zero-shot baseline on all of MATH (train + test), thinking off.
+- `baseline.py` – vLLM zero-shot baseline on all of MATH (train + test), thinking off; `--data <jsonl>` runs on
+  other problems instead (skips rows with a `reject` reason).
+- `synthetic_counts.py` – from the synthetic pass@16 run (job 575749), writes `synthetic/pass16_counts.json`
+  (correct out of 16 per problem, both models) and `synthetic/hard.jsonl` (0.6B under 50%). Tables are in
+  `synthetic/pass16_summary.txt`. `hard` was selected on these samples, so measure 0.6B with fresh ones.
 - `math_utils.py` – `load_math`, `last_boxed`, `is_correct` (math-verify): the grader to reuse everywhere.
 - `make_splits.py` – builds `splits/` (levels 3-5, no geometry, no [asy], 0.6B pass rate < 50% over 16
   samples): `test` (MATH test), `reward` and `train_pool` (MATH train, disjoint); `teacher_pool` is now the same

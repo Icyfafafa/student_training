@@ -14,7 +14,7 @@ Learn a small controller that picks how a frozen teacher writes training materia
 - **Splits:** `splits/` holds `train_pool` (2,100), `reward` (360) and `test` (1,193).
 - **Luna material:** `train_ready` has 1,884 problems with all three formats usable.
 - **Controller:** initial code on the `controller` branch, tested with a fake student only. The LoRA backend (`lora_accuracy` in `student.py`) is not written.
-- **Synthetic problems:** 1,527 written by Claude Sonnet 5.5 (below). Not used for training yet.
+- **Synthetic problems:** 1,527 written by Claude Sonnet 5.5 (below); 1,359 of them are in `synthetic/hard.jsonl` (0.6B solves under 50%). Not used for training yet.
 
 ## Synthetic problems
 `generate.py` calls the Claude Code CLI on a Claude subscription (no API key). Each `train_pool` problem seeds one new problem of the same subject and level. A second Sonnet call solves it without seeing the answer, and it is kept only if the two answers match and it is not an exact copy (ignoring spacing and punctuation) of an existing problem. Test and reward problems are never seeds.
@@ -57,8 +57,8 @@ snapshot_download("EleutherAI/hendrycks_math", repo_type="dataset", local_dir="d
 The MATH revision was not recorded, so it uses `main`. Note the commit you get. If compute nodes have no internet, download on the login node.
 
 ## Next tasks
-1. Run 0.6B pass@16 on the kept synthetic problems on the cluster and keep those under 50%. `baseline.py` only loads MATH, so it needs a small change to read the file.
-2. Have Luna write the three formats for the survivors and reject answer mismatches, which also checks Sonnet's answers. `teacher.py` and `split_correct.py` only read `train_pool`, so they need a change. Costs API credits.
+1. Done: pass@16 on the kept synthetic problems (`synthetic/pass16_summary.txt`); pass@1 is 15.0% for 0.6B and 41.6% for 1.7B.
+2. Have Luna write the three formats for `synthetic/hard.jsonl` and reject answer mismatches, which also checks Sonnet's answers. `teacher.py` and `split_correct.py` only read `train_pool`, so they need a change. Costs API credits.
 3. Write the LoRA backend and pilot one subject.
 
 ## Experiment rules (proposed)

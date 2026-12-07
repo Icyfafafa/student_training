@@ -1,4 +1,5 @@
-"""Zero-shot baseline of Qwen3 (thinking off) on the full MATH dataset (train + test) with vLLM.
+"""Zero-shot baseline of Qwen3 (thinking off) on the full MATH dataset (train + test) with vLLM, or on the
+problems in a jsonl file (--data).
 
 One process uses one GPU. To use N GPUs, run N processes with --shard i --num-shards N
 (run_baseline.sbatch does this for you):
@@ -33,10 +34,16 @@ def main():
     ap.add_argument("--top-p", type=float, default=0.8)
     ap.add_argument("--top-k", type=int, default=20)
     ap.add_argument("--presence-penalty", type=float, default=0.0)
+    ap.add_argument("--data", help="jsonl of problems to use instead of MATH; rows with a reject reason are skipped")
     ap.add_argument("--out-dir", default="results/math_full")
     args = ap.parse_args()
 
-    samples = load_math()
+    if args.data:
+        keys = ("id", "seed_id", "subject", "level", "question", "gold")
+        samples = [{**{k: r[k] for k in keys}, "split": "synthetic"}
+                   for r in map(json.loads, open(args.data)) if not r.get("reject")]
+    else:
+        samples = load_math()
     if args.limit:
         samples = random.Random(0).sample(samples, args.limit)
     samples = samples[args.shard::args.num_shards]
