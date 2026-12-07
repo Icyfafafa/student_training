@@ -15,7 +15,7 @@ with the same --run resumes from the log.
 
     python controller.py --backend fake --rounds 180                   # test the loop, no GPU
     python controller.py --backend fake --policy fixed:mistake         # a baseline
-    python controller.py --backend lora --run pilot                    # once student.lora_accuracy exists
+    python controller.py --backend lora --student-config config.json --run pilot
     python simulate.py                                                 # how many rounds the fake student needs
 """
 import argparse
@@ -23,8 +23,13 @@ import json
 import math
 import random
 from collections import defaultdict
+from contextlib import nullcontext
+from pathlib import Path
 
-from student import FORMATS, ROOT, fake_gains, load_examples, lora_accuracy, make_fake, read_jsonl
+from controller_student import FORMATS, ROOT, fake_gains, load_examples, make_fake, read_jsonl
+from student.checkpoint_eval import output_lock, save_answers
+from student.controller_run import ControllerRun
+from student.train import write_json
 
 
 def thompson(rewards, sigma, rng):
@@ -49,6 +54,7 @@ def make_policy(name, sigma):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--backend", choices=["fake", "lora"], default="fake")
+    ap.add_argument("--student-config", type=Path, help="JSON configuration for the real Student")
     ap.add_argument("--policy", default="thompson", help="thompson, fixed:<format>, random, official or none")
     ap.add_argument("--run", help="run folder name (default: <backend>_<policy>)")
     ap.add_argument("--rounds", type=int, default=180, help="total rounds, including ones already logged")
@@ -60,21 +66,26 @@ def main():
     args = ap.parse_args()
     policy_fn = make_policy(args.policy, args.sigma)
     args.run = args.run or f"{args.backend}_{args.policy.replace(':', '_')}"
-    if args.backend == "fake":
-        accuracy = make_fake(args.gap, args.train_noise, seed=args.seed)
-    else:
-        accuracy = lora_accuracy
+    real = args.backend == "lora"
+    if real and args.student_config is None:
+        ap.error("--backend lora requires --student-config")
+    if real and (Path(args.run).name != args.run or args.run in (".", "..")):
+        ap.error("--run must be a directory name")
+    out = ROOT / "results" / "controller" / args.run
+    out.mkdir(parents=True, exist_ok=True)
+    with output_lock(out) if real else nullcontext():
+        return run(args, policy_fn, out)
 
+
+def run(args, policy_fn, out):
     examples = load_examples()
     reward_rows = defaultdict(list)
     for r in read_jsonl("splits/reward.jsonl"):
         reward_rows[r["subject"]].append(r)
     subjects = sorted(reward_rows)
 
-    out = ROOT / "results" / "controller" / args.run
-    out.mkdir(parents=True, exist_ok=True)
     log_path = out / "log.jsonl"
-    log = [json.loads(line) for line in log_path.open()] if log_path.exists() else []
+    log = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()] if log_path.exists() else []
     if any(row["policy"] != args.policy for row in log):
         raise SystemExit(f"{log_path} was made with another --policy; pick a different --run")
     rewards = {s: defaultdict(list, {fmt: [] for fmt in FORMATS}) for s in subjects}
@@ -83,25 +94,58 @@ def main():
     base_path = out / "base.json"  # untrained accuracy per subject, measured once
     base = json.loads(base_path.read_text()) if base_path.exists() else {}
     rng = random.Random(f"{args.seed}/{len(log)}")
+    student = None
+    if args.backend == "lora":
+        student = ControllerRun(args.student_config, out, {
+            "policy": args.policy, "n": args.n, "seed": args.seed, "sigma": args.sigma,
+        }, log)
+        if log:
+            version, integers, gaussian = log[-1]["policy_rng_state"]
+            rng.setstate((version, tuple(integers), gaussian))
+    else:
+        if (out / "student-config.json").exists():
+            raise ValueError("Choose a new run name for the fake Student")
+        accuracy = make_fake(args.gap, args.train_noise, seed=args.seed)
 
-    with log_path.open("a") as f:
+    with (nullcontext() if student else log_path.open("a")) as f:
         for t in range(len(log), args.rounds):
             subject = subjects[t % len(subjects)]
+            if student and student.should_stop(t):
+                break
+            reward_ids = student.reward_ids(reward_rows[subject]) if student else None
             if subject not in base:
-                base[subject] = accuracy([], reward_rows[subject])
-                base_path.write_text(json.dumps(base, indent=1))
+                if student:
+                    baseline = student.baseline(subject, reward_ids)
+                    if baseline is None:
+                        break
+                    base[subject] = baseline["accuracy"]
+                    write_json(base_path, base)
+                else:
+                    base[subject] = accuracy([], reward_rows[subject])
+                    base_path.write_text(json.dumps(base, indent=1))
             fmt = policy_fn(rewards[subject], rng)
             k = t // len(subjects)  # how many rounds this subject had before
             ids = []
             if fmt != "none":
                 ids = sorted(i for i in examples[fmt] if examples[fmt][i]["subject"] == subject)
                 ids = random.Random(f"{args.seed}/{subject}/{k}").sample(ids, min(args.n, len(ids)))
-            acc = accuracy([examples[fmt][i] for i in ids], reward_rows[subject])
+            if student:
+                measurement = student.round(t, subject, fmt, ids, reward_ids)
+                if measurement is None:
+                    break
+                acc = measurement["accuracy"]
+            else:
+                acc = accuracy([examples[fmt][i] for i in ids], reward_rows[subject])
             reward = acc - base[subject]
             rewards[subject][fmt].append(reward)
-            f.write(json.dumps({"round": t, "policy": args.policy, "subject": subject, "format": fmt, "accuracy": acc,
-                                "base": base[subject], "reward": reward, "ids": ids}) + "\n")
-            f.flush()
+            row = {"round": t, "policy": args.policy, "subject": subject, "format": fmt, "accuracy": acc,
+                   "base": base[subject], "reward": reward, "ids": ids}
+            if student:
+                log.append({**row, "student": measurement["student"], "policy_rng_state": rng.getstate()})
+                save_answers(log_path, log)
+            else:
+                f.write(json.dumps(row) + "\n")
+                f.flush()
             print(f"[{t}] {subject:26s} {fmt:10s} acc={acc:.3f} reward={reward:+.3f}", flush=True)
 
     columns = FORMATS + sorted({fmt for s in subjects for fmt in rewards[s]} - set(FORMATS))
@@ -111,8 +155,10 @@ def main():
         means = {fmt: sum(r) / len(r) if r else float("nan") for fmt, r in rewards[s].items()}
         policy[s] = max(FORMATS, key=lambda fmt: sum(rewards[s][fmt]) / (len(rewards[s][fmt]) + 1))  # posterior mean
         cells = " ".join(f"{means.get(fmt, float('nan')):+.3f} (n={len(rewards[s][fmt]):3d})" for fmt in columns)
-        gains = fake_gains(s, args.gap, args.seed)
-        true_best = f"  true best: {max(gains, key=gains.get)}" if args.backend == "fake" else ""
+        true_best = ""
+        if args.backend == "fake":
+            gains = fake_gains(s, args.gap, args.seed)
+            true_best = f"  true best: {max(gains, key=gains.get)}"
         print(f"{s:26s} {cells}  {policy[s] if args.policy == 'thompson' else '-'}{true_best}")
     if args.policy == "thompson":  # baselines don't learn a policy
         (out / "policy.json").write_text(json.dumps(policy, indent=1))

@@ -8,3 +8,22 @@ __pycache__/
 results/math_full/*/
 # Secrets (API keys). Never commit.
 .env
+.env.*
+*.pem
+*.key
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+venv/
+.cache/
+.pytest_cache/
+.ipynb_checkpoints/
+/results/controller/
+/results/student/
+/personal_notes/
+/local_experiments/
+/pilot_downloads/
+/eci_backups/
+/.codex/
+/.agents/
