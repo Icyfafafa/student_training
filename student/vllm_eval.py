@@ -10,7 +10,6 @@ import json
 import time
 from pathlib import Path
 
-from math_utils import is_correct, last_boxed
 from student.checkpoint_eval import ROOT
 from student.encode import encode_prompt, load_tokenizer
 from student.evaluate import GENERATION
@@ -19,25 +18,75 @@ from student.model import save_adapter
 MAX_LORA_RANKS = (8, 16, 32, 64, 128, 256)  # values vLLM accepts for max_lora_rank
 
 
+def sampling_options(samples):
+    return {"n": samples, "temperature": GENERATION["temperature"], "top_p": GENERATION["top_p"],
+            "top_k": GENERATION["top_k"], "min_p": 0.0, "max_tokens": GENERATION["max_new_tokens"]}
+
+
+def engine_options(dtype, lora_rank, gpu_memory):
+    options = dict(dtype=dtype, seed=0, max_model_len=6144, gpu_memory_utilization=gpu_memory,
+                   enable_lora=lora_rank is not None)
+    if lora_rank is not None:
+        options.update(max_loras=1, max_lora_rank=next(r for r in MAX_LORA_RANKS if r >= lora_rank))
+    return options
+
+
+def load_engine(model_dir, options):
+    from vllm import LLM
+
+    return LLM(str(model_dir), **options)
+
+
+def adapter_request(path, number):
+    from vllm.lora.request import LoRARequest
+
+    return LoRARequest(f"adapter-{number}", number, str(path.resolve()))
+
+
+def generate_records(engine, tokenizer, rows, *, samples, seed, lora=None, strict=False):
+    """Run the project's shared vLLM decoding and Math-Verify grading."""
+    from math_utils import is_correct, last_boxed
+    from vllm import SamplingParams
+    from vllm.inputs import TokensPrompt
+
+    prompts = [encode_prompt(tokenizer, row["question"], add_instruction=True)["input_ids"] for row in rows]
+    options = sampling_options(samples)
+    if isinstance(seed, int):
+        params = SamplingParams(**options, seed=seed)
+    else:
+        params = [SamplingParams(**options, seed=value) for value in seed]
+    start = time.time()
+    outputs = engine.generate([TokensPrompt(prompt_token_ids=ids) for ids in prompts],
+                              params, lora_request=lora, use_tqdm=False)
+    seconds = time.time() - start
+    records = []
+    for row, out, ids in zip(rows, outputs, prompts, strict=strict):
+        completions = out.outputs
+        if strict:
+            completions = sorted(completions, key=lambda c: c.index)
+            if (not out.finished or list(out.prompt_token_ids) != ids
+                    or [c.index for c in completions] != list(range(samples))):
+                raise ValueError(f"Unexpected vLLM completions for {row['id']}")
+        records.extend(
+            {"id": row["id"], "sample": k, "gold": row["gold"], "answer": last_boxed(c.text),
+             "correct": is_correct(row["gold"], c.text), "generated_tokens": len(c.token_ids),
+             "truncated": c.finish_reason == "length", "response": c.text}
+            for k, c in enumerate(completions)
+        )
+    return records, seconds
+
+
 class VLLMEvaluator:
     def __init__(self, model_dir, dtype, lora_rank, samples=4, gpu_memory=0.35):
-        from vllm import LLM
-
         self.samples = samples
         self.tokenizer = load_tokenizer(model_dir, local_files_only=True)
         self.rows = {r["id"]: r for r in map(json.loads, (ROOT / "splits/reward.jsonl").open())}
-        self.llm = LLM(str(model_dir), dtype=dtype, seed=0, max_model_len=6144, gpu_memory_utilization=gpu_memory,
-                       enable_lora=True, max_loras=1,
-                       max_lora_rank=next(r for r in MAX_LORA_RANKS if r >= lora_rank))
+        self.llm = load_engine(model_dir, engine_options(dtype, lora_rank, gpu_memory))
         self.loaded = 0  # every saved adapter gets a new LoRA id, so vLLM never reuses stale weights
 
     def evaluate(self, student, ids, output, *, seed, base_only=False):
         """Grade the reward questions `ids` on the live adapter (or the bare base model) and write
         output/answers.jsonl and output/evaluation.json. A finished evaluation is reused on resume."""
-        from vllm import SamplingParams
-        from vllm.inputs import TokensPrompt
-        from vllm.lora.request import LoRARequest
-
         output = Path(output)
         summary = output / "evaluation.json"
         if summary.is_file():
@@ -49,22 +98,10 @@ class VLLMEvaluator:
             if not adapter.exists():
                 save_adapter(student, adapter)
             self.loaded += 1
-            lora = LoRARequest(f"adapter-{self.loaded}", self.loaded, str(adapter.resolve()))
+            lora = adapter_request(adapter, self.loaded)
 
         rows = [self.rows[i] for i in ids]
-        prompts = [TokensPrompt(prompt_token_ids=encode_prompt(self.tokenizer, r["question"],
-                                                               add_instruction=True)["input_ids"]) for r in rows]
-        params = SamplingParams(n=self.samples, temperature=GENERATION["temperature"], top_p=GENERATION["top_p"],
-                                top_k=GENERATION["top_k"], min_p=0.0, max_tokens=GENERATION["max_new_tokens"],
-                                seed=seed)
-        start = time.time()
-        outputs = self.llm.generate(prompts, params, lora_request=lora, use_tqdm=False)
-        seconds = time.time() - start
-
-        records = [{"id": r["id"], "sample": k, "gold": r["gold"], "answer": last_boxed(c.text),
-                    "correct": is_correct(r["gold"], c.text), "generated_tokens": len(c.token_ids),
-                    "truncated": c.finish_reason == "length", "response": c.text}
-                   for r, out in zip(rows, outputs) for k, c in enumerate(out.outputs)]
+        records, seconds = generate_records(self.llm, self.tokenizer, rows, samples=self.samples, seed=seed, lora=lora)
         with (output / "answers.jsonl").open("w") as f:
             f.writelines(json.dumps(record) + "\n" for record in records)
         tokens = sum(r["generated_tokens"] for r in records)
