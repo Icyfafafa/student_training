@@ -1,0 +1,6 @@
+{
+  "student_config": "student/controller-final.json",
+  "rounds": 180,
+  "questions_per_round": 25,
+  "controller_seed": 0
+}

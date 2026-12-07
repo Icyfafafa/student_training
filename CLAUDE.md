@@ -5,6 +5,8 @@ material for a small student (Qwen3-0.6B, later Qwen3-1.7B): math-only solution,
 explanation, or mistake-focused correction. Reward = student improvement on new MATH problems after a
 short LoRA update. Read [HANDOFF.md](HANDOFF.md) for goals, decisions, experiment rules and status.
 
+For current training commands, start with [Student training entry points](student/README.md#training-entry-points). Standalone formal strategies use `student.fixed_run`. `controller.py` runs the Controller, including its fixed-policy baselines with online Reward. The older handoff describes the original pilot plan.
+
 ## Layout
 - `baseline.py` – vLLM zero-shot baseline on all of MATH (train + test), thinking off.
 - `math_utils.py` – `load_math`, `last_boxed`, `is_correct` (math-verify): the grader to reuse everywhere.

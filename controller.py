@@ -27,7 +27,7 @@ from collections import defaultdict
 from contextlib import nullcontext
 from pathlib import Path
 
-from controller_student import FORMATS, ROOT, fake_gains, load_examples, make_fake, read_jsonl
+from controller_student import FORMATS, ROOT, fake_gains, load_examples, make_fake, read_jsonl, round_question_ids
 from student.checkpoint_eval import output_lock, save_answers
 from student.controller_run import ControllerRun
 from student.train import write_json
@@ -130,8 +130,7 @@ def run(args, policy_fn, out):
             k = t // len(subjects)  # how many rounds this subject had before
             ids = []
             if fmt != "none":
-                ids = sorted(i for i in examples[fmt] if examples[fmt][i]["subject"] == subject)
-                ids = random.Random(f"{args.seed}/{subject}/{k}").sample(ids, min(args.n, len(ids)))
+                ids = round_question_ids(examples[fmt], subject, k, args.n, args.seed)
             if student:
                 measurement = student.round(t, subject, fmt, ids, reward_ids)
                 if measurement is None:

@@ -1,6 +1,8 @@
 # Student Training and Controller integration
 
-This module loads a pinned Qwen3-0.6B base, trains a persistent FP32 LoRA adapter, and evaluates that adapter with Transformers and Math-Verify. Run the commands from the repository root.
+For the formal 180-round campaign, use the [formal training notebook and run guide](../tools/formal_training/README.md). The independent fixed-strategy runner uses the same Student training core as the Controller.
+
+This module loads a pinned Qwen3-0.6B base and trains a persistent FP32 LoRA adapter. Standalone Development evaluation uses Transformers and Math-Verify. The formal Controller uses vLLM for online Reward. Run the commands from the repository root.
 
 | Location | Responsibility |
 | --- | --- |
@@ -46,17 +48,28 @@ The upstream data stays in place. `splits/train_ready.jsonl` supplies the ordere
 
 `student/controller-smoke.json` is an executable integration example, with model path relative to the config file. Its LoRA, LR and budget values apply to the smoke run. Set the precision, `lora`, `optimizer`, `training_prompt`, `max_length`, `micro_batch_size`, `accumulation`, `round_budget`, and optional `total_budget` and `checkpoint_steps` in a separate config for the study. The Controller's `--rounds` sets the total rounds, `--n` controls its requested training questions per round, and `--seed` seeds the policy. The JSON `seed` seeds Student initialization and training. `reward_seed` and `reward_batch_size` configure generation. Omit `reward_limit` to evaluate all Reward questions for the selected subject. Set it explicitly for a smoke cohort.
 
-## Run the Controller
+## Training entry points
 
-The first command exercises the unchanged synthetic policy. The second is an opt-in real CUDA smoke using one training question and one Reward question, a baseline measurement, a post-training measurement, and a full training checkpoint.
+| Goal | Entry point | Reward and outputs |
+| --- | --- | --- |
+| Formal standalone MathOnly, Principle, or Mistake | In `tools/formal_training/formal_training.ipynb`, select the strategy. The launcher runs `python -B -m student.fixed_run --strategy principle --student-config student/controller-final.json --rounds 180 --n 25 --output results/student/formal-principle`, with the corresponding strategy and mounted model config. | SFT and checkpoints under `results/student/`. There is no online Reward. |
+| Formal adaptive Controller | Select `Controller` in the Notebook or run `python -B controller.py --backend lora --policy thompson --student-config student/controller-final.json --rounds 180 --n 25 --run formal-controller`. | Online vLLM Reward and checkpoints under `results/controller/`. |
+| Controller with a fixed policy | Use the same Controller command with `--policy fixed:mathOnly`, `fixed:principle`, or `fixed:mistake` and a distinct run name. | The Controller still measures online Reward. Use this for a Controller baseline. |
+| One-off manual SFT | `python -B -m student.notebook train ...` | An explicit slice of the training data, with independent defaults. This is a separate experimental entry point. |
+
+Both formal runners use the same `StudentBackend.train → train_round → _Updates.step` path. The Notebook defaults to the three standalone strategies and `RUN=False`. Start formal CLI runs with the explicit arguments shown above. The generic Controller defaults to `--backend fake` and `--n 100`. Manual SFT defaults to LR `2e-4` with the instruction-free training prompt.
+
+Online Reward is the current accuracy minus the subject's previous accuracy, with the untrained base used for that subject's first round. The legacy Kaggle `291k-formal-training.ipynb` used Controller policies for all task labels. Use `291k-formal-training-runners.ipynb` or the source-controlled Notebook for standalone fixed strategies. Keep legacy run directories separate when starting a standalone run.
+
+## Controller smoke tests
+
+The first command exercises the synthetic Controller. The second is an opt-in CUDA smoke using one training question and one Reward question, with a baseline, a post-training measurement, and a full training checkpoint. It uses the smoke config's Transformers Reward path.
 
 ```bash
 python -B controller.py --backend fake --policy fixed:principle --rounds 2 --n 1 --run fake-smoke
 python -B controller.py --backend lora --student-config student/controller-smoke.json \
     --policy fixed:principle --rounds 1 --n 1 --run lora-smoke
 ```
-
-Use `--policy fixed:mathOnly`, `fixed:principle`, or `fixed:mistake` for fixed-strategy training through the same backend. Choose a distinct run name for each independent run. Use `--policy thompson` for the upstream bandit policy. The existing Reward is the current Reward accuracy minus the frozen untrained-base accuracy for the subject. The backend measures that baseline with the live adapter disabled so it is still untrained even if the Controller visits a new subject after earlier updates.
 
 ## Backend API
 

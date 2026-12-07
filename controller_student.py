@@ -32,6 +32,12 @@ def load_examples():
     return examples
 
 
+def round_question_ids(examples, subject, subject_round, count, seed):
+    """Choose the scheduled questions for a subject and round."""
+    ids = sorted(qid for qid, example in examples.items() if example["subject"] == subject)
+    return random.Random(f"{seed}/{subject}/{subject_round}").sample(ids, min(count, len(ids)))
+
+
 # ---- fake backend ----
 def fake_gains(subject, gap, seed=0):
     """Hidden true accuracy gain per format: two formats get 0-4 points, the planted best one `gap` more than
