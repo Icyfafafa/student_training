@@ -1,7 +1,7 @@
 # Handoff: adaptive teaching strategies
 
 ## Goal
-Learn a small controller that picks how a frozen teacher writes training material for a small student: **worked solution**, **principle-first explanation** or **mistake-focused correction**. The reward is the student's improvement on new problems after a short LoRA update, with the teacher removed. Later: does the policy transfer to another student or subject?
+Learn a small controller that picks how a frozen teacher writes training material for a small student: **math-only solution**, **principle-first explanation** or **mistake-focused correction**. The reward is the student's improvement on new problems after a short LoRA update, with the teacher removed. Later: does the policy transfer to another student or subject?
 
 ## Decisions
 - **Data:** MATH only (`EleutherAI/hendrycks_math`, 7 subjects, levels 1-5). Start with levels 3-4.
@@ -9,29 +9,37 @@ Learn a small controller that picks how a frozen teacher writes training materia
 - **Teacher:** Luna through API credits generates the training material.
 - **Training:** LoRA.
 
-## Status
-Done: a zero-shot baseline on a Mac. Not started: Luna generation, LoRA training, controller.
+## Status (2026-12-07)
+- **Baseline:** both models on all of MATH, in `results/math_full/` (overall 51.3% for 0.6B, 72.1% for 1.7B).
+- **Splits:** `splits/` holds `train_pool` (2,100), `reward` (360) and `test` (1,193).
+- **Luna material:** `train_ready` has 1,884 problems with all three formats usable.
+- **Controller:** initial code on the `controller` branch, tested with a fake student only. The LoRA backend (`lora_accuracy` in `student.py`) is not written.
+- **Synthetic problems:** 1,527 written by Claude Sonnet 5.5 (below). Not used for training yet.
 
-| MATH level (20 problems each) | 1 | 2 | 3 | 4 | 5 |
-|---|---|---|---|---|---|
-| 0.6B | 70% | 75% | 80% | 60% | 20% |
-| 1.7B | 100% | 90% | 85% | 85% | 40% |
+## Synthetic problems
+`generate.py` calls the Claude Code CLI on a Claude subscription (no API key). Each `train_pool` problem seeds one new problem of the same subject and level. A second Sonnet call solves it without seeing the answer, and it is kept only if the two answers match and it is not an exact copy (ignoring spacing and punctuation) of an existing problem. Test and reward problems are never seeds.
 
-Settings: seed 0, train split, greedy, thinking off, 1,536 max new tokens. Subjects were mixed. Samples are small, so treat the scores as rough. At level 5, answers hit the token cap 3 times (0.6B) and 8 times (1.7B).
+`synthetic/claude-sonnet-5-5.jsonl` has 1,553 rows. **Use only rows with `"reject": null`** (1,527; 21 had differing answers, 5 were ill-posed). Fields include `question`, `gold`, `solution` (Sonnet's), `seed_id`, `subject` and `level` (the seed's level, not measured).
+
+| Subject | Kept |
+|---|---|
+| intermediate_algebra | 539 |
+| number_theory | 266 |
+| counting_and_probability | 241 |
+| precalculus | 225 |
+| algebra | 175 |
+| prealgebra | 81 |
+
+Limits of this data:
+- **Answers are not a verified key.** Both calls are the same model and can share a mistake.
+- **Many are close to their seed:** by text similarity, 408 are over 80% and 172 over 90%. Consider dropping the closest ones.
+- **Difficulty is unchecked** for all but the pilot below. `train_pool` only has problems 0.6B solves less than half the time.
+- 547 seeds are unused. To continue: `python generate.py --n 2100` (resumes; `--variants K` allows more than one per seed).
+
+**Difficulty pilot** (`check_difficulty.py`, Qwen3-0.6B, 16 samples, MLX on a Mac): 30 problems from the same 15 seeds, half written by Sonnet and half by Haiku 5.5. 27 were under 50% (Sonnet 13/15, Haiku 14/15). The Mac was not compared against the cluster's vLLM pass rates. Responses are in `synthetic/qwen0.6b_samples.jsonl`; the Haiku problems are in `synthetic/claude-haiku-5-5.jsonl`.
 
 ## Setup on the cluster
-Copy `baseline.py`, `results/` and this file. Do **not** copy `.venv/`. `models/` and `data/` can be downloaded again.
-
-**`baseline.py` will not run as is on a Linux cluster.** It uses MLX (`mlx_lm`), which was set up here for Apple Silicon. Assuming NVIDIA GPUs, replace `load` and `batch_generate` with Hugging Face Transformers or vLLM, and use PEFT for LoRA. This port has not been written or tested.
-
-Suggested environment (untested on Linux; install the PyTorch build that matches the cluster's CUDA version):
-
-```bash
-python3.12 -m venv .venv && source .venv/bin/activate
-pip install torch transformers peft accelerate datasets huggingface_hub pyarrow "math-verify[antlr4_13_2]"
-```
-
-Mac versions, for reference: transformers 5.24.1, math-verify 0.9.0, pyarrow 26.0.1.
+See `CLAUDE.md` for the environment and how to run the baseline.
 
 Download the models and MATH, pinned to the revisions seen during setup. Run from the project folder, ideally on storage that compute nodes can read (about 5.5 GB):
 
@@ -48,11 +56,10 @@ snapshot_download("EleutherAI/hendrycks_math", repo_type="dataset", local_dir="d
 
 The MATH revision was not recorded, so it uses `main`. Note the commit you get. If compute nodes have no internet, download on the login node.
 
-## First tasks
-1. Port `baseline.py`, and make it MATH only. Remove the GSM8K and DAPO sections of `build_samples`; `--n-gsm 0 --n-dapo 0` alone still downloads both datasets.
-2. Rerun the baseline and compare with the table. Small differences from the Mac are expected. The sampled problems depend on the seed and sampling code, so check them against the `math_L*` rows in `results/`.
-3. Run a larger baseline on levels 3-4, by subject.
-4. Pilot one subject: generate all three formats for the same problems the student got wrong, train, and compare.
+## Next tasks
+1. Run 0.6B pass@16 on the kept synthetic problems on the cluster and keep those under 50%. `baseline.py` only loads MATH, so it needs a small change to read the file.
+2. Have Luna write the three formats for the survivors and reject answer mismatches, which also checks Sonnet's answers. `teacher.py` and `split_correct.py` only read `train_pool`, so they need a change. Costs API credits.
+3. Write the LoRA backend and pilot one subject.
 
 ## Experiment rules (proposed)
 - Keep training problems, controller reward problems (both from the train split) and final test problems (test split) separate. Exclude the 100 MATH baseline problems from the reward set.
@@ -63,6 +70,6 @@ The MATH revision was not recorded, so it uses `main`. Note the commit you get. 
 - Report gains over controls, since the models may have seen MATH during their own training.
 
 ## Notes
-- Grading: `is_correct` in `baseline.py` takes the last `\boxed{}` and compares it using math-verify. Reuse it.
+- Grading: `is_correct` in `math_utils.py` takes the last `\boxed{}` and compares it using math-verify. Reuse it.
 - `results/*.jsonl` also contains GSM8K and DAPO rows. Their `correct` fields, and MATH's, reflect the latest grader.
 - Keep API keys in environment variables, not in the project files.
