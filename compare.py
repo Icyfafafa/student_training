@@ -1,8 +1,9 @@
 """Compare controller runs: python compare.py [run folders]  (default: results/controller/final-*)
 
 Prints, per run, the untrained accuracy and the end accuracy (mean of each subject's last 5 rounds, to average
-out the ~3-point noise of one measurement), which formats Thompson picked, and saves the accuracy curve to
-results/controller/compare.png if matplotlib is installed."""
+out the ~3-point noise of one measurement), which formats Thompson picked, the test-set results in
+results/test/*/evaluation.json, and saves the accuracy curve to results/controller/compare.png if matplotlib
+is installed."""
 import glob
 import json
 import sys
@@ -43,6 +44,17 @@ for name, (log, _, _) in picks.items():
         for s in subjects:
             rows = [row["format"] for row in log if row["subject"] == s]
             print(f"{s:26s} {dict(Counter(rows).most_common())} | {dict(Counter(rows[-10:]).most_common())}")
+
+tests = {Path(p).parent.name: json.loads(Path(p).read_text()) for p in sorted(glob.glob("results/test/*/evaluation.json"))}
+if tests:  # written by student/offline_vllm.py on the test split
+    print(f"\nTest set ({next(iter(tests.values()))['questions']} problems; acc = share of all samples correct)")
+    print(f"{'model':16s} {'status':>9s} {'acc':>6s} {'any of 4':>8s} {'tokens':>7s} {'trunc':>6s}")
+    for k, r in tests.items():
+        print(f"{k:16s} {r['status']:>9s} {r['mean_sample_accuracy']:6.1%} {r['any_correct_rate']:8.1%} "
+              f"{r['mean_generated_tokens']:7.0f} {r['truncation_rate']:6.1%}")
+    print(f"\n{'subject':26s}" + "".join(f"{k[:11]:>12s}" for k in tests))
+    for s in sorted(next(iter(tests.values()))["by_subject"]):
+        print(f"{s:26s}" + "".join(f"{r['by_subject'][s]['mean_sample_accuracy']:12.1%}" for r in tests.values()))
 
 try:
     import matplotlib
